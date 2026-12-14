@@ -264,6 +264,29 @@ def _get_financial_export_data(request):
     ])
     sec += 1
 
+    # Every expense of the period behind the two totals above (the same live expenses period_profit_loss adds up), listed by
+    # who it is assigned to, so a reader can see what each amount was for.
+    from apps.expenses.models import Expense
+    expense_groups = []
+    detail_qs = exp.filter(status=Expense.Status.ACTIVE, date__gte=s, date__lte=e).select_related('category', 'villa').order_by('date', 'id')
+    by_owner = {'owner': [], 'staff': []}
+    for x in detail_qs:
+        by_owner.setdefault(x.assigned_to, []).append(x)
+    for key, label in (('owner', 'Admin Expenses'), ('staff', 'Staff Expenses')):
+        items = by_owner.get(key, [])
+        expense_groups.append({
+            'label': label,
+            'rows': [{'date': x.date, 'villa': x.villa.name if x.villa_id else '', 'category': x.category.name, 'description': (x.description or x.reference or '').strip(), 'status': 'Paid' if x.paid_on else 'Unpaid', 'amount': x.amount} for x in items],
+            'total': sum((x.amount for x in items), Decimal('0.00')),
+        })
+    for n, group in enumerate(expense_groups, start=1):
+        rows.extend([
+            [],
+            [f'{sec - 1}.{n} {group["label"].upper()} - DETAILS', 'Date', 'Villa', 'Category', 'Description', 'Status', 'Amount (QAR)'],
+            *[[''] + [r['date'].strftime('%d %b %Y'), r['villa'], r['category'], r['description'], r['status'], f"{r['amount']:.2f}"] for r in group['rows']],
+            ['Total', '', '', '', '', '', f"{group['total']:.2f}"],
+        ])
+
     is_partner = selectors.is_partner(user)
     show_profit_share = user.is_owner or is_partner
     partner_breakdown_rows = []
@@ -393,6 +416,7 @@ def _get_financial_export_data(request):
         'tot_partner': tot_partner,
         'partner_breakdown_rows': partner_breakdown_rows,
         'villa_rows': villa_rows,
+        'expense_groups': expense_groups,
         'rows': rows,
         'v_tag': v_tag,
         'd_tag': d_tag,

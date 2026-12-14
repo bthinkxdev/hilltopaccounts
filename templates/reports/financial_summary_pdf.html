@@ -69,6 +69,20 @@
     </tr>
   </table>
 
+  <!-- 3A.EXPENSE LISTING: every expense behind the totals, admin-assigned and staff-assigned -->
+  {% for group in expense_groups %}
+  <div class="sec-h">3.{{ forloop.counter }} {{ group.label }} — Detailed List</div>
+  <table class="tbl">
+    <tr><th width="14%">Date</th>{% if not target_villa %}<th width="16%">Villa</th>{% endif %}<th width="18%">Category</th><th>Description</th><th width="9%">Status</th><th class="r" width="15%">Amount (QAR)</th></tr>
+    {% for x in group.rows %}
+    <tr><td>{{ x.date|date:"d M Y" }}</td>{% if not target_villa %}<td>{{ x.villa }}</td>{% endif %}<td>{{ x.category }}</td><td>{{ x.description }}</td><td>{{ x.status }}</td><td class="r">{{ x.amount|floatformat:2 }}</td></tr>
+    {% empty %}
+    <tr><td colspan="{% if target_villa %}5{% else %}6{% endif %}" style="color: #64748b; font-style: italic;">No {{ group.label|lower }} in this period.</td></tr>
+    {% endfor %}
+    <tr class="bold"><td colspan="{% if target_villa %}4{% else %}5{% endif %}">Total {{ group.label }}</td><td class="r">{{ group.total|floatformat:2 }}</td></tr>
+  </table>
+  {% endfor %}
+
   <!-- 4 & 5.PROFIT SHARE & PARTNER DETAILS -->
   {% if show_profit_share %}
   <div class="sec-h">4. Profit Share</div>
