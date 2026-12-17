@@ -150,7 +150,8 @@ def move_out_tenant(*, tenant: Tenant, move_out_date, moved_out_by, reason='') -
     with transaction.atomic():
         tenant.full_clean()
         tenant.save()
-        from apps.billing.services import close_future_charges
+        from apps.billing.services import cancel_invoices_after_move_out, close_future_charges
         close_future_charges(partition=tenant.partition, move_out_date=move_out_date, closed_by=moved_out_by)
+        cancel_invoices_after_move_out(tenant=tenant, move_out_date=move_out_date, cancelled_by=moved_out_by)
         audit_services.log(user=moved_out_by, action=Action.TENANT_MOVED_OUT, obj=tenant, business=tenant.partition.villa.business, villa=tenant.partition.villa, old_value=old_value, new_value=_snapshot(tenant), reason=reason)
     return tenant

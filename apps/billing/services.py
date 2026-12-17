@@ -58,6 +58,15 @@ def close_future_charges(*, partition, move_out_date, closed_by):
         elif charge.frequency == Charge.Frequency.MONTHLY and (charge.end_date is None or charge.end_date > move_out_date):
             update_charge(charge=charge, updated_by=closed_by, end_date=move_out_date)
 
+def cancel_invoices_after_move_out(*, tenant, move_out_date, cancelled_by) -> int:
+    """Move-out: cancel the tenant's bills for months after the move-out month. They exist when the month was billed
+    before a back-dated move-out was entered. A bill with a payment on it is left alone."""
+    later = Invoice.objects.filter(tenant=tenant, is_cancelled=False, billing_period_start__gt=_month_end(move_out_date.replace(day=1))).exclude(payments__is_cancelled=False)
+    invoices = list(later)
+    for invoice in invoices:
+        cancel_invoice(invoice=invoice, cancelled_by=cancelled_by, reason=f'Tenant moved out on {move_out_date:%d %b %Y}')
+    return len(invoices)
+
 def _charge_snapshot(charge: Charge) -> dict:
     return {f: str(getattr(charge, f)) for f in CHARGE_TRACKED_FIELDS}
 
