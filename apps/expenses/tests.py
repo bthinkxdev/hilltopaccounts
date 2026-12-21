@@ -122,3 +122,24 @@ class ExpenseFormVillaTests(TestCase):
         form = ExpenseForm(data, user=manager)
         self.assertFalse(form.is_valid())
         self.assertIn('villa', form.errors)
+
+
+class ExpenseAssignmentDefaultTests(TestCase):
+    """The Admin's expense form comes with Admin pre-selected; what the Admin picks is still what is saved."""
+
+    def setUp(self):
+        from django.urls import reverse
+        self.url = reverse('expenses:create')
+        self.owner = User.objects.create_user('owner3', is_owner=True)
+        create_villa(business=create_business(name='D', created_by=self.owner), name='Vd', created_by=self.owner)
+        self.client.force_login(self.owner)
+
+    def test_admin_is_preselected_on_the_new_expense_form(self):
+        form = self.client.get(self.url).context['form']
+        self.assertEqual(form['assigned_to'].value(), 'owner')
+
+    def test_picking_staff_still_saves_staff(self):
+        from apps.villas.models import Villa
+        villa = Villa.objects.get(name='Vd')
+        self.client.post(self.url, {'villa': villa.pk, 'name': 'Software', 'amount': '131', 'assigned_to': 'staff', 'date': '2026-12-05', 'frequency': 'one_time'})
+        self.assertEqual(Expense.objects.get(description__isnull=False, category__name='Software').assigned_to, 'staff')

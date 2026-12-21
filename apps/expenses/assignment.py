@@ -9,7 +9,7 @@ from .models import AssignedTo
 
 def assignment_field(label='Assigned to'):
     """A single-choice Admin / Staff selector."""
-    return forms.ChoiceField(required=False, choices=AssignedTo.choices, initial=AssignedTo.STAFF, widget=forms.RadioSelect, label=label,
+    return forms.ChoiceField(required=False, choices=AssignedTo.choices, initial=AssignedTo.OWNER, widget=forms.RadioSelect, label=label,
                              help_text='Who is going to pay it. Staff can only view an expense assigned to the Admin.')
 
 
