@@ -34,6 +34,7 @@ class Action(models.TextChoices):
     INVOICE_CREATED = ('invoice.created', 'Invoice created')
     INVOICE_UPDATED = ('invoice.updated', 'Invoice updated')
     INVOICE_CANCELLED = ('invoice.cancelled', 'Invoice cancelled')
+    INVOICE_LOST = ('invoice.lost', 'Moved-out tenant due marked lost')
     COLLECTION_CREATED = ('collection.created', 'Collection created')
     COLLECTION_UPDATED = ('collection.updated', 'Collection updated')
     COLLECTION_CANCELLED = ('collection.cancelled', 'Collection cancelled')

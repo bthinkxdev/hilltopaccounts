@@ -50,6 +50,12 @@ class Invoice(models.Model):
     issue_date = models.DateField()
     due_date = models.DateField()
     is_cancelled = models.BooleanField(default=False)
+    # The Admin gave up collecting what a moved-out tenant still owes on this bill. Nothing on the bill is edited: the amount lost is
+    # kept here, and every pending / overdue / outstanding figure leaves it out. Reopening clears these four fields.
+    lost_at = models.DateTimeField(null=True, blank=True)
+    lost_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    lost_reason = models.TextField(blank=True)
+    lost_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
@@ -62,10 +68,14 @@ class Invoice(models.Model):
         PAID = ('paid', 'Paid')
         OVERDUE = ('overdue', 'Overdue')
         CANCELLED = ('cancelled', 'Cancelled')
+        LOST = ('lost', 'Lost')
 
     class Meta:
         ordering = ['-issue_date', '-id']
-        constraints = [models.CheckConstraint(check=models.Q(due_date__gte=models.F('issue_date')), name='invoice_due_date_after_issue_date')]
+        constraints = [
+            models.CheckConstraint(check=models.Q(due_date__gte=models.F('issue_date')), name='invoice_due_date_after_issue_date'),
+            models.CheckConstraint(check=models.Q(lost_at__isnull=True, lost_amount__isnull=True) | models.Q(lost_at__isnull=False, lost_amount__isnull=False, lost_amount__gt=0), name='invoice_lost_amount_with_lost_at'),
+        ]
 
     @property
     def business(self):

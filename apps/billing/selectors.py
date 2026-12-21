@@ -14,13 +14,15 @@ def invoice_paid_amount(invoice: Invoice) -> Decimal:
     return invoice.payments.filter(is_cancelled=False).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
 def invoice_outstanding(invoice: Invoice) -> Decimal:
-    if invoice.is_cancelled:
+    if invoice.is_cancelled or invoice.lost_at:  # a lost balance is no longer outstanding
         return Decimal('0.00')
     return invoice_total(invoice) - invoice_paid_amount(invoice)
 
 def invoice_status(invoice: Invoice) -> str:
     if invoice.is_cancelled:
         return Invoice.Status.CANCELLED
+    if invoice.lost_at:
+        return Invoice.Status.LOST
     total = invoice_total(invoice)
     paid = invoice_paid_amount(invoice)
     if paid >= total and total > 0:
@@ -39,8 +41,12 @@ def expected_revenue(invoice_queryset) -> Decimal:
 def collected_amount(invoice_queryset) -> Decimal:
     return Payment.objects.filter(invoice__in=invoice_queryset, is_cancelled=False).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
+def lost_amount(invoice_queryset) -> Decimal:
+    """What the Admin marked as lost on these invoices."""
+    return invoice_queryset.filter(is_cancelled=False, lost_at__isnull=False).aggregate(total=Sum('lost_amount'))['total'] or Decimal('0.00')
+
 def outstanding_amount(invoice_queryset) -> Decimal:
-    return expected_revenue(invoice_queryset) - collected_amount(invoice_queryset)
+    return expected_revenue(invoice_queryset) - collected_amount(invoice_queryset) - lost_amount(invoice_queryset)
 
 def collection_rate(invoice_queryset) -> Decimal:
     revenue = expected_revenue(invoice_queryset)
@@ -71,7 +77,9 @@ def filter_by_status(invoice_queryset, status: str):
     qs = qs.filter(is_cancelled=False)
     if status == Invoice.Status.PAID:
         return qs.filter(_paid__gte=F('_total'), _total__gt=0)
-    unpaid = qs.filter(Q(_paid__lt=F('_total')) | Q(_total=0))
+    if status == Invoice.Status.LOST:
+        return qs.filter(lost_at__isnull=False)
+    unpaid = qs.filter(lost_at__isnull=True).filter(Q(_paid__lt=F('_total')) | Q(_total=0))
     if status == Invoice.Status.OVERDUE:
         return unpaid.filter(due_date__lt=today)
     if status == Invoice.Status.PARTIALLY_PAID:
@@ -191,6 +199,7 @@ class RentStatus:
     PARTIAL = 'partial'
     PENDING = 'pending'
     OVERDUE = 'overdue'
+    LOST = 'lost'  # the Admin gave up collecting this moved-out tenant's unpaid rent
 
 def rent_invoice_queryset(invoice_queryset, year: int, month: int):
     """The live invoice(s) whose billing period falls in or overlaps this calendar month, with computed totals."""
@@ -254,7 +263,7 @@ def pending_collections(villa, today=None) -> dict:
     from apps.tenancy.models import Tenant
     today = today or date.today()
     this_month = today.replace(day=1)
-    invoices = with_computed_totals(Invoice.objects.filter(partition__villa=villa, is_cancelled=False, billing_period_start__lte=this_month)).select_related('partition', 'tenant').prefetch_related('items').order_by('partition__name', 'billing_period_start', 'id')
+    invoices = with_computed_totals(Invoice.objects.filter(partition__villa=villa, is_cancelled=False, lost_at__isnull=True, billing_period_start__lte=this_month)).select_related('partition', 'tenant').prefetch_related('items').order_by('partition__name', 'billing_period_start', 'id')
     zero = Decimal('0.00')
     rent = []
     for inv in invoices:
@@ -283,6 +292,7 @@ def prior_unpaid_invoices_by_partition(partition_pks, start_date, tenant_by_part
     prior_invs = Invoice.objects.filter(
         partition_id__in=partition_pks,
         is_cancelled=False,
+        lost_at__isnull=True,
         billing_period_end__lt=start_date
     ).prefetch_related('items', 'payments').order_by('billing_period_start')
     res = defaultdict(list)
@@ -372,7 +382,9 @@ def rent_sheet(*, tenants, invoice_queryset, year: int, month: int, today: date)
         staff_collected = zero
         admin_collected = zero
         if p_invoices:
-            due = sum((inv._total for inv in p_invoices), start=zero) + unbilled
+            # A lost balance is no longer expected: the row's due is what is still collectable.
+            lost = sum((inv.lost_amount or zero for inv in p_invoices if inv.lost_at), start=zero)
+            due = sum((inv._total for inv in p_invoices), start=zero) + unbilled - lost
             paid = sum((inv._paid for inv in p_invoices), start=zero)
             primary_invoice = p_invoices[0]
             for inv in p_invoices:
@@ -387,15 +399,18 @@ def rent_sheet(*, tenants, invoice_queryset, year: int, month: int, today: date)
                             staff_collected += p.amount
             for c in (unbilled_details_map.get(partition.pk, []) if is_current else []):
                 charges_breakdown.append(c)
-            if due > 0 and paid >= due:
+            if lost > 0 and paid >= due:
+                status = RentStatus.COLLECTED if paid > 0 else RentStatus.LOST
+            elif due > 0 and paid >= due:
                 status = RentStatus.COLLECTED
             elif paid > 0:
                 status = RentStatus.PARTIAL
-            elif any(inv.due_date < today and inv._paid < inv._total for inv in p_invoices):
+            elif any(inv.due_date < today and inv._paid < inv._total and not inv.lost_at for inv in p_invoices):
                 status = RentStatus.OVERDUE
             else:
                 status = RentStatus.PENDING
         else:
+            lost = zero
             primary_invoice = None
             due = unbilled if unbilled > 0 else tenant.monthly_rent
             paid = zero
@@ -405,6 +420,8 @@ def rent_sheet(*, tenants, invoice_queryset, year: int, month: int, today: date)
                 charges_breakdown.extend(unbilled_items)
             else:
                 charges_breakdown.append({'name': 'Rent', 'amount': tenant.monthly_rent})
+        if status == RentStatus.LOST:
+            continue  # given up for good: the month shows nothing for it
         prior_unpaid = prior_unpaid_map.get((partition.pk, tenant.pk), [])
         prior_unpaid_total = sum((p['outstanding'] for p in prior_unpaid), start=zero)
         rent_amount = tenant.monthly_rent
@@ -439,6 +456,7 @@ def rent_sheet(*, tenants, invoice_queryset, year: int, month: int, today: date)
             'is_current': is_current,
             'invoice': primary_invoice,
             'due': due,
+            'lost': lost,
             'paid': paid,
             'balance': due - paid,
             'status': status,
@@ -463,7 +481,7 @@ def rent_sheet(*, tenants, invoice_queryset, year: int, month: int, today: date)
         'staff_collected': sum((r['staff_collected'] for r in rows), zero),
         'admin_collected': sum((r['admin_collected'] for r in rows), zero),
         'pending': expected - collected,
-        'pending_count': sum(1 for r in rows if r['status'] != RentStatus.COLLECTED),
+        'pending_count': sum(1 for r in rows if r['status'] not in (RentStatus.COLLECTED, RentStatus.LOST)),
     }
 
 def pending_rent_by_villa(invoice_queryset, partition_queryset, year: int, month: int) -> dict:

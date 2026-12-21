@@ -9,7 +9,7 @@ from django.urls import Resolver404, resolve
 ACTION_URL_NAMES = frozenset("""
 accounts:assignment_create accounts:assignment_remove accounts:password_change accounts:staff_create
 accounts:staff_deactivate accounts:staff_password_change accounts:staff_edit
-billing:charge_cancel billing:charge_create billing:invoice_cancel billing:invoice_generate billing:payment_cancel
+billing:charge_cancel billing:charge_create billing:invoice_cancel billing:invoice_generate billing:invoice_mark_lost billing:payment_cancel
 billing:payment_correct billing:payment_record
 businesses:archive businesses:create businesses:partner_create businesses:partner_edit businesses:partner_payout_correct
 businesses:partner_payout_create businesses:partner_payout_void businesses:partner_share_create

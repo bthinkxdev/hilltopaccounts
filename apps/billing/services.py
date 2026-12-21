@@ -178,6 +178,34 @@ def ensure_rent_invoices(*, villa_ids, up_to=None) -> int:
     system_user = get_system_user()
     return sum(ensure_tenant_invoices(t, up_to=up_to, generated_by=system_user, billed=billed.get(t.pk, set())) for t in missing)
 
+def mark_invoice_lost(*, invoice: Invoice, marked_by, reason) -> Invoice:
+    """Admin only. Give up collecting what a moved-out tenant still owes on one bill. The bill, its items and its payments are not
+    touched; the unpaid balance is recorded as lost and leaves every pending / overdue / outstanding figure. It is final."""
+    from apps.tenancy.models import Tenant
+    reason = (reason or '').strip()
+    if not marked_by.is_owner:
+        raise PermissionDenied('Only the Admin can mark a due as lost.')
+    if not reason:
+        raise DomainError('A reason is required to mark a due as lost.')
+    with transaction.atomic():
+        locked = Invoice.objects.select_for_update().select_related('tenant', 'partition__villa__business').get(pk=invoice.pk)
+        villa = locked.partition.villa
+        if villa.is_sold:
+            raise DomainError(f'Cannot change dues of sold villa “{villa.name}”.')
+        if locked.is_cancelled:
+            raise InvoiceCancelled(f'{locked} is cancelled.')
+        if locked.lost_at:
+            raise DomainError('This due is already marked as lost.')
+        if locked.tenant.status != Tenant.Status.MOVED_OUT:
+            raise DomainError('Only the unpaid rent of a tenant who has moved out can be marked as lost.')
+        outstanding = selectors.invoice_outstanding(locked)
+        if outstanding <= 0:
+            raise DomainError('Nothing is pending on this bill.')
+        locked.lost_at, locked.lost_by, locked.lost_amount, locked.lost_reason, locked.updated_by = timezone.now(), marked_by, outstanding, reason, marked_by
+        locked.save(update_fields=['lost_at', 'lost_by', 'lost_amount', 'lost_reason', 'updated_by', 'updated_at'])
+        audit_services.log(user=marked_by, action=Action.INVOICE_LOST, obj=locked, business=villa.business, villa=villa, old_value={'lost': False}, new_value={'lost': True, 'amount': str(outstanding), 'invoice': locked.invoice_number, 'tenant': locked.tenant.name, 'month': f'{locked.billing_period_start:%B %Y}'}, reason=reason)
+    return locked
+
 def cancel_invoice(*, invoice: Invoice, cancelled_by, reason='') -> Invoice:
     if invoice.is_cancelled:
         raise InvoiceCancelled(f'{invoice} is already cancelled.')
@@ -195,6 +223,8 @@ def record_payment(*, invoice: Invoice, amount, method, collected_by, collected_
         locked_invoice = Invoice.objects.select_for_update().get(pk=invoice.pk)
         if locked_invoice.is_cancelled:
             raise InvoiceCancelled(f'{locked_invoice} is cancelled — cannot record a payment against it.')
+        if locked_invoice.lost_at:
+            raise DomainError(f'{locked_invoice} was marked as lost — no payment can be recorded against it.')
         outstanding = selectors.invoice_outstanding(locked_invoice)
         if amount > outstanding:
             raise PaymentExceedsOutstanding(f'Payment {amount} exceeds outstanding balance {outstanding} on {locked_invoice}.')

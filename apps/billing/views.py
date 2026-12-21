@@ -19,7 +19,7 @@ from apps.tenancy.models import Tenant
 from . import selectors as billing_selectors
 from .forms import ChargeForm, InvoiceGenerateForm, PaymentCorrectionForm, PaymentForm
 from .models import Charge, ChargeType, Invoice
-from .services import collect_rent, cancel_charge, cancel_invoice, cancel_payment, correct_payment, create_charge, generate_monthly_invoice, get_or_create_charge_type, record_payment
+from .services import collect_rent, cancel_charge, cancel_invoice, cancel_payment, correct_payment, create_charge, generate_monthly_invoice, get_or_create_charge_type, mark_invoice_lost, record_payment
 
 def _can_manage(user, villa):
     if villa.is_sold:
@@ -153,6 +153,30 @@ def invoice_cancel(request, pk):
     return render(request, 'components/confirm_reason.html', {'form': form, 'title': f'Cancel {invoice.invoice_number}?', 'message': 'The invoice stays on record but is excluded from every financial total.', 'cancel_url': reverse('billing:invoice_detail', args=[invoice.pk])})
 
 @login_required
+def invoice_mark_lost(request, pk):
+    """Admin-only popup (mandatory reason): give up, for good, the unpaid rent of a tenant who has moved out. Afterwards it is shown nowhere."""
+    invoice = get_object_or_404(selectors.invoices_visible_to(request.user).select_related('partition__villa__business', 'tenant'), pk=pk)
+    if not request.user.is_owner:
+        raise PermissionDenied('Only the Admin can mark a due as lost.')
+    villa, month = invoice.villa, invoice.billing_period_start
+    back = safe_next(request, request.GET.get('next'), reverse('villas:villa_detail', args=[villa.pk]))
+    if request.method == 'POST':
+        form = ReasonForm(request.POST)
+        if form.is_valid():
+            try:
+                mark_invoice_lost(invoice=invoice, marked_by=request.user, reason=form.cleaned_data['reason'])
+                messages.success(request, f'{invoice.tenant.name}: {month:%B %Y} rent marked as lost.')
+                return redirect(back)
+            except (DomainError, PermissionDenied) as exc:
+                form.add_error(None, str(exc))
+    else:
+        form = ReasonForm()
+    outstanding = billing_selectors.invoice_outstanding(invoice)
+    message = (f'{invoice.tenant.name} ({invoice.partition.name}) moved out and still owes QAR {outstanding} for {month:%B %Y}. Marked as lost, it is final: '
+               f'it leaves every pending and overdue list and total and is not shown again anywhere. The bill and any payments on it are not changed.')
+    return render(request, 'components/confirm_reason.html', {'form': form, 'title': f'Mark QAR {outstanding} as lost?', 'message': message, 'submit_label': 'Mark as lost', 'cancel_url': back})
+
+@login_required
 def payment_list(request):
     period = period_context(request, allow_future=True)
     year, month = period['year'], period['month']
@@ -259,7 +283,7 @@ def payment_list(request):
             r['assigned_staff'] = [a.user for a in villa.staff_assignments.all()]
 
             is_collected = (r['status'] == billing_selectors.RentStatus.COLLECTED)
-            is_pending = not is_collected
+            is_pending = r['status'] not in (billing_selectors.RentStatus.COLLECTED, billing_selectors.RentStatus.LOST)  # a lost due is not pending
 
             #search filtering
             if q_lower:
@@ -370,7 +394,7 @@ def payment_list(request):
     if is_month:
         staff_by_villa = {v.pk: {a.user_id for a in v.staff_assignments.all()} for v in villas}
         villa_by_id = {v.pk: v for v in villas}
-        unpaid_earlier = billing_selectors.with_computed_totals(invoices.filter(is_cancelled=False, billing_period_start__lt=period['period_start'])).filter(_paid__lt=F('_total')).select_related('tenant', 'partition').prefetch_related('items', 'payments__collected_by').order_by('billing_period_start', 'partition__name')
+        unpaid_earlier = billing_selectors.with_computed_totals(invoices.filter(is_cancelled=False, billing_period_start__lt=period['period_start'])).filter(_paid__lt=F('_total'), lost_at__isnull=True).select_related('tenant', 'partition').prefetch_related('items', 'payments__collected_by').order_by('billing_period_start', 'partition__name')
         for inv in unpaid_earlier:
             villa, tenant = villa_by_id[inv.partition.villa_id], inv.tenant
             if q_lower and not (q_lower in inv.partition.name.lower() or q_lower in tenant.name.lower() or q_lower in villa.name.lower() or (tenant.mobile and q_lower in tenant.mobile.lower())):

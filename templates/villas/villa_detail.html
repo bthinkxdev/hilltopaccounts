@@ -214,6 +214,7 @@
                   onclick="document.getElementById('pending-modal').close(); openRentCollectModal(this)">Pay now</button>
               {% else %}
                 <a class="btn btn--primary btn--sm" data-modal href="{% url 'billing:payment_record' item.invoice.pk %}">Pay now</a>
+                {% if user.is_owner %}<a class="btn btn--ghost btn--sm" data-modal href="{% url 'billing:invoice_mark_lost' item.invoice.pk %}?next={{ request.get_full_path|urlencode }}" title="The tenant has left and will not pay: stop showing this as pending.">Mark as lost</a>{% endif %}
               {% endif %}
             {% endif %}
           </div>
@@ -354,6 +355,7 @@
             {% if not row.is_current %}
               <span class="pill pill--neutral">Moved out</span>
               {% if row.status != "collected" and can_manage and row.invoice %}<a class="btn btn--ghost btn--sm" href="{% url 'billing:payment_record' row.invoice.pk %}" data-modal>Record payment</a>{% endif %}
+              {% if row.status != "collected" and row.invoice %}{% if user.is_owner %}<a class="btn btn--ghost btn--sm" href="{% url 'billing:invoice_mark_lost' row.invoice.pk %}?next={{ request.get_full_path|urlencode }}" data-modal title="The tenant has left and will not pay: stop showing this as pending.">Mark as lost</a>{% endif %}{% endif %}
             {% elif row.status != "collected" and can_manage %}
               <button class="btn btn--primary btn--sm" type="button"
                 data-action-url="{% url 'billing:rent_collect' row.partition.pk %}"

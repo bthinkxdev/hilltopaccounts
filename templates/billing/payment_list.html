@@ -263,6 +263,7 @@
                   {% if not row.is_current %}
                     <span class="pill pill--neutral" style="font-size: 11px;">Moved out</span>
                     {% if row.status != "collected" and row.can_manage and row.invoice %}<a class="btn btn--ghost btn--sm" href="{% url 'billing:payment_record' row.invoice.pk %}" data-modal>Record payment</a>{% endif %}
+                    {% if row.status != "collected" and row.invoice %}{% if user.is_owner %}<a class="btn btn--ghost btn--sm" href="{% url 'billing:invoice_mark_lost' row.invoice.pk %}?next={{ request.get_full_path|urlencode }}" data-modal title="The tenant has left and will not pay: stop showing this as pending.">Mark as lost</a>{% endif %}{% endif %}
                   {% elif row.status != "collected" and row.can_manage %}
                     <button class="btn btn--primary btn--sm" type="button"
                       data-action-url="{% url 'billing:rent_collect' row.partition.pk %}"
@@ -388,6 +389,7 @@
           {% if not row.is_current %}
             <span class="pill pill--neutral" style="font-size: 11px;">Moved out</span>
             {% if row.status != "collected" and row.can_manage and row.invoice %}<a class="btn btn--ghost btn--sm collections-m-btn" href="{% url 'billing:payment_record' row.invoice.pk %}" data-modal>Record payment</a>{% endif %}
+            {% if row.status != "collected" and row.invoice %}{% if user.is_owner %}<a class="btn btn--ghost btn--sm collections-m-btn" href="{% url 'billing:invoice_mark_lost' row.invoice.pk %}?next={{ request.get_full_path|urlencode }}" data-modal title="The tenant has left and will not pay: stop showing this as pending.">Mark as lost</a>{% endif %}{% endif %}
           {% elif row.status != "collected" and row.can_manage %}
             <button class="btn btn--primary btn--sm collections-m-btn" type="button"
               data-action-url="{% url 'billing:rent_collect' row.partition.pk %}"
@@ -458,6 +460,7 @@
             {% else %}
               <span class="pill pill--neutral">Moved out</span>
               <a class="btn btn--ghost btn--sm" href="{% url 'billing:payment_record' row.invoice.pk %}" data-modal>Record payment</a>
+              {% if user.is_owner %}<a class="btn btn--ghost btn--sm" href="{% url 'billing:invoice_mark_lost' row.invoice.pk %}?next={{ request.get_full_path|urlencode }}" data-modal title="The tenant has left and will not pay: stop showing this as pending.">Mark as lost</a>{% endif %}
             {% endif %}
           {% endif %}
         </div>
