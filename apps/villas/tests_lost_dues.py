@@ -71,6 +71,19 @@ class LostDueTests(VillaStatsBase):
             self.assertNotIn(self.tenant.pk, [r['tenant'].pk for r in page['collection_rows']])
         self.assertNotContains(self.client.get(reverse('villas:villa_detail', args=[self.villa.pk])), self.url)  # no button either
 
+    def test_the_bill_carries_no_status_label_on_any_page(self):
+        self.mark()
+        self.login('owner')
+        detail = self.client.get(reverse('billing:invoice_detail', args=[self.bill.pk])).content.decode()
+        for label in ('>Pending<', '>Lost<', '>Overdue<', 'Partially Paid'):
+            self.assertNotIn(label, detail)
+        self.assertNotIn('Lost', self.client.get(reverse('billing:invoice_list')).content.decode())
+        tenant_page = self.client.get(reverse('tenancy:detail', args=[self.tenant.pk])).content.decode()
+        partition_page = self.client.get(reverse('villas:partition_detail', args=[self.p2.pk])).content.decode()
+        for html in (tenant_page, partition_page):
+            self.assertNotIn('pill--warning">QAR', html)   # no "QAR x due" label for the lost bill
+            self.assertNotIn('>Lost<', html)
+
     def test_outstanding_total_leaves_the_lost_amount_out_and_income_is_untouched(self):
         before = bs.outstanding_amount(Invoice.objects.filter(partition__villa=self.villa))
         self.mark()

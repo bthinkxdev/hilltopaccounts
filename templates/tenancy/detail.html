@@ -84,6 +84,7 @@
             {% if invoice.computed_status == "paid" %}<span class="pill pill--success">Paid</span>
             {% elif invoice.computed_status == "overdue" %}<span class="pill pill--danger">Overdue</span>
             {% elif invoice.computed_status == "cancelled" %}<span class="pill pill--neutral">Cancelled</span>
+            {% elif invoice.computed_status == "lost" %}{# lost is final and shown nowhere: no label #}
             {% else %}<span class="pill pill--warning">QAR {{ invoice.computed_outstanding|floatformat:"2" }} due</span>{% endif %}
           </div>
         {% endfor %}

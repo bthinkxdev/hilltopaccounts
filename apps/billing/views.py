@@ -105,7 +105,7 @@ def invoice_list(request):
     for invoice in page_obj:
         invoice.computed_status = billing_selectors.invoice_status(invoice)
         invoice.computed_outstanding = billing_selectors.invoice_outstanding(invoice)
-    return render(request, 'billing/invoice_list.html', {'page_obj': page_obj, 'q': q, 'status': status, 'status_choices': Invoice.Status.choices, 'breadcrumbs': [('Invoices', None)]})
+    return render(request, 'billing/invoice_list.html', {'page_obj': page_obj, 'q': q, 'status': status, 'status_choices': [c for c in Invoice.Status.choices if c[0] != Invoice.Status.LOST], 'breadcrumbs': [('Invoices', None)]})
 
 @login_required
 def invoice_detail(request, pk):

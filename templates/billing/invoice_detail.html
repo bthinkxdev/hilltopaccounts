@@ -28,6 +28,7 @@
           {% elif computed_status == "overdue" %}<span class="pill pill--danger">Overdue</span>
           {% elif computed_status == "cancelled" %}<span class="pill pill--neutral">Cancelled</span>
           {% elif computed_status == "partially_paid" %}<span class="pill pill--warning">Partially Paid</span>
+          {% elif computed_status == "lost" %}{# lost is final and shown nowhere: no label #}
           {% else %}<span class="pill pill--neutral">Pending</span>{% endif %}
         </div>
       </div>
